@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Pong Mejorado - Con Música y Efectos</title>
+  <meta charset="UTF-8">
+  <style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&display=swap');
+  
+  html, body {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  body {
+    background: linear-gradient(45deg, #0a0a0a, #1a1a2e, #16213e);
+    background-size: 400% 400%;
+    animation: gradientShift 10s ease infinite;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Orbitron', monospace;
+  }
+
+  @keyframes gradientShift {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+  }
+
+  #gameContainer {
+    position: relative;
+    border: 3px solid #00ffff;
+    border-radius: 10px;
+    box-shadow: 0 0 30px #00ffff, inset 0 0 30px rgba(0,255,255,0.1);
+    animation: borderGlow 2s ease-in-out infinite alternate;
+  }
+
+  @keyframes borderGlow {
+    0% { box-shadow: 0 0 30px #00ffff, inset 0 0 30px rgba(0,255,255,0.1); }
+    100% { box-shadow: 0 0 50px #00ffff, inset 0 0 50px rgba(0,255,255,0.2); }
+  }
+
+  #game {
+    display: block;
+    background: rgba(0,0,0,0.8);
+  }
+
+  .hud {
+    position: absolute;
+    top: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: #00ffff;
+    font-size: 24px;
+    font-weight: 700;
+    text-shadow: 0 0 10px #00ffff;
+    display: flex;
+    gap: 40px;
+    align-items: center;
+    z-index: 10;
+  }
+
+  .score {
+    text-align: center;
+  }
+
+  .controls {
+    position: absolute;
+    bottom: -60px;
+    left: 50%;
+    transform: translateX(-50%);
+    color: #00ffff;
+    font-size: 12px;
+    text-align: center;
+    opacity: 0.7;
+  }
+
+  .particle {
+    position: absolute;
+    pointer-events: none;
+    border-radius: 50%;
+    animation: particleFloat 3s linear infinite;
+  }
+
+  @keyframes particleFloat {
+    0% { opacity: 1; transform: translateY(0px) scale(1); }
+    100% { opacity: 0; transform: translateY(-50px) scale(0); }
+  }
+
+  .menu {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    color: #00ffff;
+    z-index: 100;
+    background: rgba(0,0,0,0.9);
+    padding: 30px;
+    border-radius: 15px;
+    border: 2px solid #00ffff;
+    box-shadow: 0 0 30px rgba(0,255,255,0.3);
+  }
+
+  .menu h1 {
+    font-size: 48px;
+    margin: 0 0 20px 0;
+    text-shadow: 0 0 20px #00ffff;
+    animation: titlePulse 2s ease-in-out infinite;
+  }
+
+  @keyframes titlePulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.05); }
+  }
+
+  .menu button {
+    background: linear-gradient(45deg, #00ffff, #0080ff);
+    border: none;
+    color: #000;
+    padding: 15px 30px;
+    font-size: 18px;
+    font-weight: bold;
+    border-radius: 25px;
+    cursor: pointer;
+    margin: 10px;
+    font-family: 'Orbitron', monospace;
+    transition: all 0.3s ease;
+    box-shadow: 0 0 15px rgba(0,255,255,0.3);
+  }
+
+  .menu button:hover {
+    transform: scale(1.1);
+    box-shadow: 0 0 25px rgba(0,255,255,0.6);
+  }
+
+  .volume-control {
+    margin-top: 20px;
+  }
+
+  .volume-control input {
+    width: 150px;
+  }
+  </style>
+</head>
+<body>
+<div id="gameContainer">
+  <canvas width="750" height="585" id="game"></canvas>
+  <div class="hud">
+    <div class="score">
+      <div>JUGADOR 1</div>
+      <div id="leftScore">0</div>
+    </div>
+    <div style="font-size: 16px;">FPS: <span id="fps">60</span></div>
+    <div class="score">
+      <div>JUGADOR 2</div>
+      <div id="rightScore">0</div>
+    </div>
+  </div>
+  <div class="controls">
+    Jugador 1: W/S | Jugador 2: ↑/↓ | ESPACIO: Pausa | M: Música | R: Reiniciar
+  </div>
+</div>
+
+<div id="menu" class="menu">
+  <h1>CYBER PONG</h1>
+  <button onclick="startGame()">INICIAR JUEGO</button>
+  <div class="volume-control">
+    <label>Volumen Música: </label>
+    <input type="range" id="volumeSlider" min="0" max="100" value="30" onchange="updateVolume()">
+  </div>
+</div>
+
+<script>
+// Game variables
+const canvas = document.getElementById('game');
+const context = canvas.getContext('2d');
+const grid = 15;
+const paddleHeight = grid * 5;
+const maxPaddleY = canvas.height - grid - paddleHeight;
+
+let gameRunning = false;
+let gamePaused = false;
+let paddleSpeed = 4;
+let ballSpeed = 3;
+let leftScore = 0;
+let rightScore = 0;
+let particles = [];
+let lastTime = 0;
+let fps = 60;
+
+// Audio context and sounds
+let audioContext;
+let musicGain;
+let sfxGain;
+let backgroundMusic;
+let musicStarted = false;
+
+// Game objects
+const leftPaddle = {
+  x: grid * 2,
+  y: canvas.height / 2 - paddleHeight / 2,
+  width: grid,
+  height: paddleHeight,
+  dy: 0,
+  trail: []
+};
+
+const rightPaddle = {
+  x: canvas.width - grid * 3,
+  y: canvas.height / 2 - paddleHeight / 2,
+  width: grid,
+  height: paddleHeight,
+  dy: 0,
+  trail: []
+};
+
+const ball = {
+  x: canvas.width / 2,
+  y: canvas.height / 2,
+  width: grid,
+  height: grid,
+  resetting: false,
+  dx: ballSpeed,
+  dy: -ballSpeed,
+  trail: [],
+  glowSize: 0
+};
+
+// Initialize audio
+function initAudio() {
+  if (!audioContext) {
+    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    
+    // Create gain nodes for volume control
+    musicGain = audioContext.createGain();
+    sfxGain = audioContext.createGain();
+    musicGain.connect(audioContext.destination);
+    sfxGain.connect(audioContext.destination);
+    
+    musicGain.gain.value = 0.3;
+    sfxGain.gain.value = 0.5;
+    
+    // Start background music
+    startBackgroundMusic();
+  }
+}
+
+// Create background music using oscillators
+function startBackgroundMusic() {
+  if (musicStarted) return;
+  musicStarted = true;
+  
+  const notes = [261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88]; // C major scale
+  let noteIndex = 0;
+  
+  function playNote() {
+    if (!audioContext || gamePaused) return;
+    
+    const oscillator = audioContext.createOscillator();
+    const envelope = audioContext.createGain();
+    
+    oscillator.connect(envelope);
+    envelope.connect(musicGain);
+    
+    oscillator.frequency.setValueAtTime(notes[noteIndex], audioContext.currentTime);
+    oscillator.type = 'sine';
+    
+    envelope.gain.setValueAtTime(0, audioContext.currentTime);
+    envelope.gain.linearRampToValueAtTime(0.1, audioContext.currentTime + 0.1);
+    envelope.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 1.5);
+    
+    oscillator.start(audioContext.currentTime);
+    oscillator.stop(audioContext.currentTime + 1.5);
+    
+    noteIndex = (noteIndex + 1) % notes.length;
+    setTimeout(playNote, 2000);
+  }
+  
+  playNote();
+}
+
+// Play sound effect
+function playSound(frequency, duration = 0.1, type = 'sine') {
+  if (!audioContext) return;
+  
+  const oscillator = audioContext.createOscillator();
+  const envelope = audioContext.createGain();
+  
+  oscillator.connect(envelope);
+  envelope.connect(sfxGain);
+  
+  oscillator.frequency.setValueAtTime(frequency, audioContext.currentTime);
+  oscillator.type = type;
+  
+  envelope.gain.setValueAtTime(0, audioContext.currentTime);
+  envelope.gain.linearRampToValueAtTime(0.3, audioContext.currentTime + 0.01);
+  envelope.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + duration);
+  
+  oscillator.start(audioContext.currentTime);
+  oscillator.stop(audioContext.currentTime + duration);
+}
+
+// Collision detection
+function collides(obj1, obj2) {
+  return obj1.x < obj2.x + obj2.width &&
+         obj1.x + obj1.width > obj2.x &&
+         obj1.y < obj2.y + obj2.height &&
+         obj1.y + obj1.height > obj2.y;
+}
+
+// Create particle effect
+function createParticles(x, y, color = '#00ffff', count = 5) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x: x,
+      y: y,
+      vx: (Math.random() - 0.5) * 10,
+      vy: (Math.random() - 0.5) * 10,
+      life: 1.0,
+      color: color,
+      size: Math.random() * 4 + 2
+    });
+  }
+}
+
+// Update particles
+function updateParticles() {
+  particles = particles.filter(particle => {
+    particle.x += particle.vx;
+    particle.y += particle.vy;
+    particle.life -= 0.02;
+    particle.size *= 0.98;
+    return particle.life > 0;
+  });
+}
+
+// Draw particles
+function drawParticles() {
+  particles.forEach(particle => {
+    context.save();
+    context.globalAlpha = particle.life;
+    context.fillStyle = particle.color;
+    context.shadowColor = particle.color;
+    context.shadowBlur = 10;
+    context.beginPath();
+    context.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  });
+}
+
+// Draw trail effect
+function drawTrail(object, color) {
+  object.trail.push({x: object.x + object.width/2, y: object.y + object.height/2});
+  if (object.trail.length > 10) {
+    object.trail.shift();
+  }
+  
+  object.trail.forEach((pos, index) => {
+    context.save();
+    context.globalAlpha = index / object.trail.length * 0.5;
+    context.fillStyle = color;
+    context.shadowColor = color;
+    context.shadowBlur = 5;
+    const size = (index / object.trail.length) * 8;
+    context.beginPath();
+    context.arc(pos.x, pos.y, size, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  });
+}
+
+// Game loop
+function loop(currentTime) {
+  if (!gameRunning || gamePaused) {
+    requestAnimationFrame(loop);
+    return;
+  }
+  
+  // Calculate FPS
+  const deltaTime = currentTime - lastTime;
+  fps = Math.round(1000 / deltaTime);
+  lastTime = currentTime;
+  document.getElementById('fps').textContent = fps;
+  
+  requestAnimationFrame(loop);
+  
+  // Clear canvas with trail effect
+  context.fillStyle = 'rgba(0, 0, 0, 0.1)';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  
+  // Move paddles
+  leftPaddle.y += leftPaddle.dy;
+  rightPaddle.y += rightPaddle.dy;
+  
+  // Paddle boundaries
+  if (leftPaddle.y < grid) leftPaddle.y = grid;
+  else if (leftPaddle.y > maxPaddleY) leftPaddle.y = maxPaddleY;
+  
+  if (rightPaddle.y < grid) rightPaddle.y = grid;
+  else if (rightPaddle.y > maxPaddleY) rightPaddle.y = maxPaddleY;
+  
+  // Draw paddle trails
+  drawTrail(leftPaddle, '#ff6b6b');
+  drawTrail(rightPaddle, '#4ecdc4');
+  
+  // Draw paddles with glow effect
+  context.save();
+  context.shadowBlur = 20;
+  context.shadowColor = '#ff6b6b';
+  context.fillStyle = '#ff6b6b';
+  context.fillRect(leftPaddle.x, leftPaddle.y, leftPaddle.width, leftPaddle.height);
+  
+  context.shadowColor = '#4ecdc4';
+  context.fillStyle = '#4ecdc4';
+  context.fillRect(rightPaddle.x, rightPaddle.y, rightPaddle.width, rightPaddle.height);
+  context.restore();
+  
+  // Move ball
+  ball.x += ball.dx;
+  ball.y += ball.dy;
+  
+  // Ball collision with walls
+  if (ball.y < grid) {
+    ball.y = grid;
+    ball.dy *= -1;
+    playSound(800, 0.1);
+    createParticles(ball.x, ball.y, '#ffff00');
+  } else if (ball.y + grid > canvas.height - grid) {
+    ball.y = canvas.height - grid * 2;
+    ball.dy *= -1;
+    playSound(800, 0.1);
+    createParticles(ball.x, ball.y, '#ffff00');
+  }
+  
+  // Ball reset when out of bounds
+  if ((ball.x < 0 || ball.x > canvas.width) && !ball.resetting) {
+    ball.resetting = true;
+    
+    // Update score
+    if (ball.x < 0) {
+      rightScore++;
+      playSound(1200, 0.5, 'square');
+      createParticles(canvas.width - 50, canvas.height/2, '#4ecdc4', 10);
+    } else {
+      leftScore++;
+      playSound(1200, 0.5, 'square');
+      createParticles(50, canvas.height/2, '#ff6b6b', 10);
+    }
+    
+    document.getElementById('leftScore').textContent = leftScore;
+    document.getElementById('rightScore').textContent = rightScore;
+    
+    setTimeout(() => {
+      ball.resetting = false;
+      ball.x = canvas.width / 2;
+      ball.y = canvas.height / 2;
+      ball.dx = ballSpeed * (Math.random() > 0.5 ? 1 : -1);
+      ball.dy = ballSpeed * (Math.random() > 0.5 ? 1 : -1);
+    }, 1500); // Más tiempo para recuperarse
+  }
+  
+  // Ball collision with paddles
+  if (collides(ball, leftPaddle)) {
+    ball.dx *= -1.02; // Menor aceleración
+    ball.x = leftPaddle.x + leftPaddle.width;
+    playSound(600, 0.1, 'sawtooth');
+    createParticles(ball.x, ball.y, '#ff6b6b');
+    
+    // Add spin based on paddle movement
+    if (leftPaddle.dy !== 0) {
+      ball.dy += leftPaddle.dy * 0.1; // Menos efecto de spin
+    }
+  } else if (collides(ball, rightPaddle)) {
+    ball.dx *= -1.02;
+    ball.x = rightPaddle.x - ball.width;
+    playSound(600, 0.1, 'sawtooth');
+    createParticles(ball.x, ball.y, '#4ecdc4');
+    
+    if (rightPaddle.dy !== 0) {
+      ball.dy += rightPaddle.dy * 0.1; // Menos efecto de spin
+    }
+  }
+  
+  // Draw ball trail
+  drawTrail(ball, '#00ffff');
+  
+  // Draw ball with pulsing glow
+  ball.glowSize = Math.sin(currentTime * 0.01) * 5 + 15;
+  context.save();
+  context.shadowBlur = ball.glowSize;
+  context.shadowColor = '#00ffff';
+  context.fillStyle = '#00ffff';
+  context.fillRect(ball.x, ball.y, ball.width, ball.height);
+  context.restore();
+  
+  // Draw walls with glow
+  context.save();
+  context.shadowBlur = 10;
+  context.shadowColor = '#ffffff';
+  context.fillStyle = '#ffffff';
+  context.fillRect(0, 0, canvas.width, grid);
+  context.fillRect(0, canvas.height - grid, canvas.width, grid);
+  context.restore();
+  
+  // Draw center line with animation
+  const lineOffset = Math.sin(currentTime * 0.005) * 2;
+  context.save();
+  context.shadowBlur = 5;
+  context.shadowColor = '#00ffff';
+  context.fillStyle = '#00ffff';
+  for (let i = grid; i < canvas.height - grid; i += grid * 2) {
+    context.fillRect(canvas.width / 2 - grid / 2 + lineOffset, i, grid, grid);
+  }
+  context.restore();
+  
+  // Update and draw particles
+  updateParticles();
+  drawParticles();
+}
+
+// Event handlers
+document.addEventListener('keydown', function(e) {
+  if (!gameRunning) return;
+  
+  // Movement keys
+  if (e.code === 'ArrowUp') {
+    rightPaddle.dy = -paddleSpeed;
+  } else if (e.code === 'ArrowDown') {
+    rightPaddle.dy = paddleSpeed;
+  } else if (e.code === 'KeyW') {
+    leftPaddle.dy = -paddleSpeed;
+  } else if (e.code === 'KeyS') {
+    leftPaddle.dy = paddleSpeed;
+  }
+  
+  // Game controls
+  if (e.code === 'Space') {
+    e.preventDefault();
+    togglePause();
+  } else if (e.code === 'KeyM') {
+    toggleMusic();
+  } else if (e.code === 'KeyR') {
+    resetGame();
+  }
+});
+
+document.addEventListener('keyup', function(e) {
+  if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+    rightPaddle.dy = 0;
+  }
+  if (e.code === 'KeyS' || e.code === 'KeyW') {
+    leftPaddle.dy = 0;
+  }
+});
+
+// Game functions
+function startGame() {
+  document.getElementById('menu').style.display = 'none';
+  gameRunning = true;
+  initAudio();
+  requestAnimationFrame(loop);
+}
+
+function togglePause() {
+  gamePaused = !gamePaused;
+}
+
+function toggleMusic() {
+  if (musicGain) {
+    musicGain.gain.value = musicGain.gain.value > 0 ? 0 : 0.3;
+  }
+}
+
+function resetGame() {
+  leftScore = 0;
+  rightScore = 0;
+  document.getElementById('leftScore').textContent = leftScore;
+  document.getElementById('rightScore').textContent = rightScore;
+  
+  ball.x = canvas.width / 2;
+  ball.y = canvas.height / 2;
+  ball.dx = ballSpeed;
+  ball.dy = -ballSpeed;
+  ball.resetting = false;
+  
+  leftPaddle.y = canvas.height / 2 - paddleHeight / 2;
+  rightPaddle.y = canvas.height / 2 - paddleHeight / 2;
+  leftPaddle.dy = 0;
+  rightPaddle.dy = 0;
+  
+  particles = [];
+}
+
+function updateVolume() {
+  const volume = document.getElementById('volumeSlider').value / 100;
+  if (musicGain) {
+    musicGain.gain.value = volume;
+  }
+}
+
+// Initialize display
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
